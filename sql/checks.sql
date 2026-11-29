@@ -169,7 +169,7 @@ join staging.raw_results b on b.snapshot_id=l.snapshot_id and b.source_row_numbe
 where l.entry_id<>l.performance_id and (
     (to_jsonb(a)-array['snapshot_id','source_row_number','Division','Place'])
       is distinct from (to_jsonb(b)-array['snapshot_id','source_row_number','Division','Place'])
-    or core.read_place(a."Place") <> core.read_place(b."Place")
+    or (CASE WHEN a."Place" ~ '^[1-9][0-9]*$' THEN 'ranked' WHEN a."Place" IN ('G','DQ','DD','NS') THEN a."Place" ELSE 'unknown' END) <> (CASE WHEN b."Place" ~ '^[1-9][0-9]*$' THEN 'ranked' WHEN b."Place" IN ('G','DQ','DD','NS') THEN b."Place" ELSE 'unknown' END)
 )
 ) AS errors
 UNION ALL
@@ -235,17 +235,4 @@ with snapshot as (
 )
 select * from snapshot cross join counts
 where snapshots<>1 or n=0 or entries<>n or links<>n or represented<>n
-) AS errors
-UNION ALL
-SELECT 'type_parsing_contract' AS check_name, to_jsonb(errors) AS details
-FROM (
-with fixtures(raw, expected) as (values
-    ('',null::numeric),('0',0),('-100.25',-100.25),('23.5',23.5),
-    ('NaN',null),('Infinity',null),('not a number',null),('12.345',null)
-)
-select raw from fixtures where core.read_number(raw) is distinct from expected
-union all
-select 'invalid date' where core.read_date('2026-02-30') is not null
-union all
-select 'valid leap day' where core.read_date('2024-02-29') is distinct from date '2024-02-29'
-) AS errors
+) AS errors;

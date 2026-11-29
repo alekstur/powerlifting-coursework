@@ -99,7 +99,7 @@ def save_snapshot(connection, source, manifest, columns):
     connection.execute(query.format(columns, columns), (snapshot_id,))
 
 
-def load():
+def load_source():
     manifest_path = ROOT / 'reports/snapshot/manifest.json'
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     source = Path('/data/source') / manifest['file_name']
@@ -116,14 +116,51 @@ def load():
 
 
 
-def prepare():
-    """Выполняем обычный SQL: очистка, объединение повторов и таблицы для анализа."""
+def load():
+    """Загружаем файлы, уже очищенные в prepare.ipynb."""
+    directory = ROOT / 'reports/prepared'
+    prepared = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    passport = json.loads((ROOT / 'reports/snapshot/manifest.json').read_text(encoding='utf-8'))
+    if prepared['source_sha256'] != passport['sha256'] or prepared['record_count'] != passport['record_count']:
+        raise ValueError('Подготовленные данные относятся к другому снимку')
+    # Проверяем файлы до любых изменений таблиц.
+    for name, info in prepared['files'].items():
+        with (directory / (name + '.csv')).open('rb') as file:
+            if hashlib.file_digest(file, 'sha256').hexdigest() != info['sha256']:
+                raise ValueError(f'Изменился подготовленный файл {name}')
+    load_source()
+    structure, marts = (ROOT / 'sql/schema.sql').read_text(encoding='utf-8').split('-- load: marts')
     with psycopg.connect(**connection_options()) as connection:
-        connection.execute((ROOT / 'sql/prepare.sql').read_text(encoding='utf-8'))
+        snapshot_id = connection.execute('SELECT snapshot_id FROM staging.snapshots WHERE sha256=%s',
+                                         (prepared['source_sha256'],)).fetchone()[0]
+        connection.execute(structure)
+        for name, info in prepared['files'].items():
+            table = sql.Identifier('core', name)
+            connection.execute(sql.SQL('ALTER TABLE {} ALTER COLUMN snapshot_id SET DEFAULT {}').format(
+                table, sql.Literal(snapshot_id)))
+            columns = sql.SQL(', ').join(sql.Identifier(column) for column in info['columns'])
+            query = sql.SQL('COPY {} ({}) FROM STDIN WITH (FORMAT CSV, HEADER MATCH)').format(table, columns)
+            with (directory / (name + '.csv')).open('rb') as file, connection.cursor() as cursor:
+                with cursor.copy(query) as copy:
+                    while block := file.read(1024 * 1024):
+                        copy.write(block)
+            count = connection.execute(sql.SQL('SELECT count(*) FROM {}').format(table)).fetchone()[0]
+            if count != info['rows']:
+                raise ValueError(f'Неполная загрузка {name}')
+            print(f'{name}: {count} строк')
+        for table_name, values in [('age_groups', prepared['age_groups']), ('bodyweight_bands', prepared['weight_bands'])]:
+            with connection.cursor() as cursor:
+                with cursor.copy(sql.SQL('COPY {} FROM STDIN').format(sql.Identifier('mart', table_name))) as copy:
+                    for row in values:
+                        copy.write_row(row)
+        connection.execute(marts)
         errors = connection.execute((ROOT / 'sql/checks.sql').read_text(encoding='utf-8')).fetchmany(5)
         if errors:
             raise ValueError(f'Проверка данных не пройдена: {errors}')
-    print('Данные подготовлены. Проверки пройдены.')
+        if connection.execute("SELECT 1 FROM pg_roles WHERE rolname='superset_reader'").fetchone():
+            connection.execute('GRANT USAGE ON SCHEMA mart TO superset_reader')
+            connection.execute('GRANT SELECT ON ALL TABLES IN SCHEMA mart TO superset_reader')
+    print('Подготовленные данные загружены. Проверки пройдены.')
 
 
 def read_queries():
@@ -204,12 +241,10 @@ def setup_superset_database():
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description='Данные курсовой: загрузка, подготовка и исследования')
-    parser.add_argument('command', choices=['load', 'prepare', 'research', 'superset-db'])
+    parser.add_argument('command', choices=['load', 'research', 'superset-db'])
     command = parser.parse_args().command
     if command == 'load':
         load()
-    elif command == 'prepare':
-        prepare()
     elif command == 'research':
         research()
     else:

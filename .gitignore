@@ -8,3 +8,5 @@ openpowerlifting-*/*.csv
 reports/research/
 !reports/results.zip
 !superset/dashboard.zip
+reports/prepared/
+.ipynb_checkpoints/
