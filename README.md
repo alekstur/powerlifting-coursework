@@ -82,10 +82,10 @@
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install numpy==2.3.5 ipykernel
+.\.venv\Scripts\python.exe -m pip install ipykernel
 ```
 
-Выберите ядро `.venv` и выполните шаги 1–5 ноутбука: подготовленные CSV должны появиться до загрузки в PostgreSQL. Шаг 6 запускает загрузчик после подготовки Docker.
+Выберите ядро `.venv` и выполните шаги 1–7 ноутбука: подготовленные CSV должны появиться до загрузки в PostgreSQL. Шаг 8 запускает загрузчик после подготовки Docker.
 
 Скопируйте `.env.example` в `.env` и замените `POSTGRES_PASSWORD` на свой локальный пароль. Выполните из корня проекта:
 
