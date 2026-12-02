@@ -1,12 +1,10 @@
-"""Создаёт только недостающие пароли и ключи в локальном .env."""
 from pathlib import Path
 import secrets
 
 path = Path(__file__).resolve().parents[1] / '.env'
 if not path.exists():
-    raise SystemExit('Create .env for PostgreSQL first; see .env.example.')
+    raise SystemExit('Создайте .env по образцу .env.example.')
 text = path.read_text(encoding='utf-8-sig')
-# Читаем уже заданные значения, чтобы не менять существующие пароли.
 keys = {}
 for line in text.splitlines():
     if line.lstrip().startswith('#') or '=' not in line:
@@ -22,8 +20,8 @@ for name in names:
         add.append(f'{name}={secrets.token_urlsafe(48)}')
     elif not keys[name] or keys[name].startswith('replace_'):
         raise SystemExit(
-            f'{name} is blank/a placeholder. Remove its placeholder line, then rerun before initial setup.')
+            f'Не задан {name}. Удалите его строку из .env и повторите запуск.')
 if add:
     with path.open('a', encoding='utf-8', newline='\n') as f:
         f.write('\n' + '\n'.join(add) + '\n')
-print(f'Added {len(add)} missing Superset secrets; existing credentials preserved; values not printed.')
+print(f'Добавлено ключей: {len(add)}')

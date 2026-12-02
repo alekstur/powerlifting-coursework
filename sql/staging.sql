@@ -1,5 +1,3 @@
-CREATE SCHEMA IF NOT EXISTS core;
-CREATE SCHEMA IF NOT EXISTS mart;
 -- Исходный снимок и строки CSV.
 CREATE SCHEMA IF NOT EXISTS staging;
 

@@ -1,8 +1,8 @@
--- Структура для загрузки подготовленных в Python данных.
 DROP SCHEMA IF EXISTS mart CASCADE;
 DROP SCHEMA IF EXISTS core CASCADE;
 CREATE SCHEMA core;
 CREATE SCHEMA mart;
+-- Записи и попытки
 CREATE TABLE core.entries (
     snapshot_id bigint,
     entry_id bigint,
@@ -91,15 +91,14 @@ CREATE UNIQUE INDEX attempts_key ON core.attempts(performance_id,lift,attempt_nu
 ANALYZE core.entries;
 ANALYZE core.attempts;
 
+-- Связи исходных записей
 CREATE VIEW core.entry_links AS
 SELECT snapshot_id,entry_id,performance_id,source_entry_count FROM core.entries;
 
 CREATE VIEW core.performances AS
 SELECT * FROM core.entries WHERE entry_id=performance_id;
--- 5. Все учитываемые выступления.
-DROP VIEW IF EXISTS mart.participation CASCADE;
+-- Выступления
 CREATE VIEW mart.participation AS
--- Все учитываемые выступления SBD/Raw, отдельно M и F; неявки исключены.
 select performance_id, snapshot_id, source_entry_count, sex, meet_date, meet_year,
     is_partial_snapshot_year, federation, parent_federation, meet_country,
     reported_weight_class, reported_weight_class_valid, reported_weight_bound_kg,
@@ -111,19 +110,15 @@ select performance_id, snapshot_id, source_entry_count, sex, meet_date, meet_yea
 from core.performances
 where eligible_participation;
 
--- 6. Положительные суммы.
-DROP VIEW IF EXISTS mart.results CASCADE;
+-- Положительные суммы
 CREATE VIEW mart.results AS
--- Для сравнения сумм оставляем только пригодный положительный результат.
 select *, bodyweight_band_id is not null as eligible_weight_comparison,
     bodyweight_band_id is not null and age_group_id is not null as eligible_age_weight_comparison
 from mart.participation
 where eligible_result;
 
--- 7. Доли упражнений.
-DROP VIEW IF EXISTS mart.lift_contributions CASCADE;
+-- Доли упражнений
 CREATE VIEW mart.lift_contributions AS
--- Доля упражнения = его лучший результат / сумма трёх упражнений.
 select performance_id, best3_squat_kg, best3_bench_kg, best3_deadlift_kg, best3_sum_kg, total_kg,
     best3_squat_kg / best3_sum_kg as squat_share,
     best3_bench_kg / best3_sum_kg as bench_share,
@@ -131,10 +126,8 @@ select performance_id, best3_squat_kg, best3_bench_kg, best3_deadlift_kg, best3_
 from mart.results
 where eligible_lift_contribution;
 
--- 8. Известные стандартные попытки.
-DROP VIEW IF EXISTS mart.attempt_results CASCADE;
+-- Известные попытки
 CREATE VIEW mart.attempt_results AS
--- Для успешности берём известные попытки 1–3, даже если итоговой суммы нет.
 select a.performance_id, a.lift, a.attempt_number, a.attempted_weight_kg, a.successful,
     case when a.successful then 1 else 0 end as success_count,
     1 as observed_count
@@ -142,10 +135,8 @@ from core.attempts a
 join mart.participation p using (performance_id)
 where p.eligible_attempts and a.is_standard_attempt and a.outcome_known;
 
--- 9. Выступления для дашборда.
-DROP TABLE IF EXISTS mart.dashboard_performances CASCADE;
+-- Данные дашборда
 CREATE TABLE mart.dashboard_performances AS
--- Одна строка на выступление. Неизвестные группы имеют отдельные подписи.
 select performance_id, sex, meet_date, meet_year, is_partial_snapshot_year,
     coalesce(federation,'Неизвестно') as federation,
     coalesce(meet_country,'Неизвестно') as meet_country,
@@ -170,8 +161,6 @@ CREATE INDEX dashboard_performances_1_idx ON mart.dashboard_performances (sex, m
 
 ANALYZE mart.dashboard_performances;
 
--- 10. Попытки для дашборда.
-DROP TABLE IF EXISTS mart.dashboard_attempts CASCADE;
 CREATE TABLE mart.dashboard_attempts AS
 select a.performance_id,case a.lift when 'squat' then 'Приседание' when 'bench' then 'Жим' else 'Тяга' end as lift,
     case a.lift when 'squat' then 1 when 'bench' then 2 else 3 end as lift_order,a.attempt_number,a.success_count,a.observed_count,
@@ -186,10 +175,7 @@ CREATE INDEX dashboard_attempts_1_idx ON mart.dashboard_attempts (sex, meet_year
 
 ANALYZE mart.dashboard_attempts;
 
--- 11. Доли для графика упражнений.
-DROP VIEW IF EXISTS mart.dashboard_contributions CASCADE;
 CREATE VIEW mart.dashboard_contributions AS
--- Из трёх долей в одной записи получаем три строки для графика упражнений.
 select p.*,v.lift,v.lift_order,v.share
 from mart.dashboard_performances p
 cross join lateral(values
@@ -197,11 +183,7 @@ cross join lateral(values
 ) v(lift,lift_order,share)
 where p.eligible_lift_contribution;
 
--- 12. Полнота сведений о попытках.
-DROP VIEW IF EXISTS mart.dashboard_attempt_coverage CASCADE;
 CREATE VIEW mart.dashboard_attempt_coverage AS
--- Для каждого выступления и упражнения считаем число известных попыток.
--- LEFT JOIN сохраняет также выступления без сведений о попытках.
 with observed as (
     select performance_id,lift,count(*) as known_count
     from mart.dashboard_attempts group by performance_id,lift

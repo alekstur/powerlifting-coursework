@@ -1,4 +1,3 @@
-"""Локальный Superset: метаданные отдельно, аналитическая учетная запись read-only."""
 import os
 from urllib.parse import quote_plus
 
@@ -22,5 +21,3 @@ SQLLAB_TIMEOUT = 180
 SQLLAB_ASYNC_TIME_LIMIT_SEC = 180
 CACHE_CONFIG = {'CACHE_TYPE': 'SimpleCache', 'CACHE_DEFAULT_TIMEOUT': 300}
 DATA_CACHE_CONFIG = {'CACHE_TYPE': 'SimpleCache', 'CACHE_DEFAULT_TIMEOUT': 300}
-
-# CSP, CSRF, проверка паролей и остальные настройки безопасности остаются включенными.

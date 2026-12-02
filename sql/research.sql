@@ -1,6 +1,5 @@
 -- study: 00_setup
--- Подготовка: период 2015–2025 и отдельные наборы для результатов, долей и попыток.
--- Только временные таблицы сессии: постоянные слои не изменяются.
+-- Период и выборки
 create temp table research_settings as
 select 2015 as first_year, 2025 as last_year, 30 as min_n;
 
@@ -25,7 +24,7 @@ from mart.attempt_results a join research_p p using (performance_id);
 analyze research_a;
 
 -- study: 01_weight
--- Задача 1. Типичный результат по массе: COUNT — численность, percentile_cont(0.5) — медиана.
+-- 1. Сумма по массе
 select sex, bodyweight_band_id, max(bodyweight_band_label) as bodyweight_band_label,
        count(*) as n, count(*) >= (select min_n from research_settings) as sufficient_n,
        min(total_kg) as min_kg,
@@ -39,7 +38,7 @@ from research_r where bodyweight_band_id is not null
 group by sex, bodyweight_band_id;
 
 -- study: 02_age_weight
--- Задача 2. Сравнение возрастов внутри одинаковой массы.
+-- 2. Возрастные группы
 select sex, bodyweight_band_id, max(bodyweight_band_label) as bodyweight_band_label,
        age_group_id, max(age_group_label) as age_group_label,
        count(*) as n, count(*) >= (select min_n from research_settings) as sufficient_n,
@@ -55,8 +54,7 @@ from research_r where bodyweight_band_id is not null and age_group_id is not nul
 group by sex, bodyweight_band_id, age_group_id;
 
 -- study: 03_contributions
--- Задача 3. Сначала считаем доли для каждого выступления, затем среднее долей.
--- GROUPING SETS считает три уровня: пол; пол и масса; пол, масса и возраст.
+-- 3. Вклад упражнений
 select case when grouping(bodyweight_band_id)=1 then 'sex'
             when grouping(age_group_id)=1 then 'sex_weight' else 'sex_weight_age' end as grain,
        sex, bodyweight_band_id, age_group_id,
@@ -75,7 +73,7 @@ from research_c
 group by grouping sets ((sex),(sex,bodyweight_band_id),(sex,bodyweight_band_id,age_group_id));
 
 -- study: 04_yearly_groups
--- Задача 4. Годовые медианы для одинаковых категорий; отдельно по федерациям и в целом.
+-- 4. Динамика по годам
 select case when grouping(federation)=1 then 'all_federations' else 'federation' end as grain,
        sex, bodyweight_band_id, max(bodyweight_band_label) as bodyweight_band_label,
        age_group_id, max(age_group_label) as age_group_label, federation, meet_year,
@@ -89,9 +87,7 @@ group by grouping sets
   (sex,bodyweight_band_id,age_group_id,federation,meet_year));
 
 -- study: 04b_reference_series
--- Примеры динамики выбираются по полноте данных. ROW_NUMBER нумерует кандидатов по охвату.
--- LAG берёт медиану предыдущего года для расчёта изменения.
--- Выбор примера по охвату, а не по росту/падению результата.
+-- Выбор рядов для сравнения
 with candidates as (
  select sex,bodyweight_band_id,age_group_id,federation,min(n) as min_annual_n,sum(n) as series_n
  from q04_yearly_groups cross join research_settings s
@@ -110,7 +106,7 @@ from ranked r join q04_yearly_groups y using(sex,bodyweight_band_id,age_group_id
 where r.choice=1 and y.grain='federation';
 
 -- study: 05_counts
--- Задача 5. Число выступлений по годам и категориям; SUM OVER даёт итог по полу и году.
+-- 5. Число выступлений
 with groups as (
  select sex,meet_year,bodyweight_band_id,age_group_id,count(*) as n,
         count(*) filter(where eligible_result) as positive_total_n,
@@ -124,7 +120,7 @@ select *,n >= (select min_n from research_settings) as sufficient_n,
 from groups;
 
 -- study: 05b_representation
--- Доля группы массы = число её выступлений / все выступления этого пола.
+-- Представленность групп
 with groups as (
  select sex,bodyweight_band_id,max(bodyweight_band_label) as bodyweight_band_label,count(*) as n,
         count(*) filter(where age_group_id is not null) as known_age_group_n,
@@ -137,7 +133,7 @@ select *,n >= (select min_n from research_settings) as sufficient_n,
 from groups;
 
 -- study: 06_dispersion
--- Задача 6. Разброс: IQR = Q3 − Q1. Также сравниваем медиану, P90 и максимум.
+-- 6. Разброс результатов
 select *,q3_kg-q1_kg as iqr_kg,p90_kg-median_kg as p90_minus_median_kg,
        max_kg-median_kg as max_minus_median_kg,
        (q3_kg-q1_kg)/nullif(median_kg,0) as iqr_over_median,
@@ -145,7 +141,7 @@ select *,q3_kg-q1_kg as iqr_kg,p90_kg-median_kg as p90_minus_median_kg,
 from q02_age_weight;
 
 -- study: 06b_maxima_audit
--- Выбираем исходные выступления, давшие максимумы в группах.
+-- Максимальные результаты
 select r.sex,r.bodyweight_band_id,r.age_group_id,r.performance_id,r.meet_date,
        r.federation,r.total_kg,r.best3_sum_kg,r.total_difference_kg,r.eligible_lift_contribution,
        d.n,d.sufficient_n
@@ -154,8 +150,7 @@ on r.sex=d.sex and r.bodyweight_band_id=d.bodyweight_band_id
 and r.age_group_id=d.age_group_id and r.total_kg=d.max_kg;
 
 -- study: 07_attempts
--- Задача 7. Успешность = успешные / известные попытки.
--- GROUPING SETS считает итог по упражнению и отдельно по номеру подхода.
+-- 7. Успешность попыток
 select sex,lift,case when grouping(attempt_number)=1 then 0 else attempt_number end as attempt_number,
        count(distinct performance_id) as performance_n,
        count(distinct performance_id) >= (select min_n from research_settings) as sufficient_n,
@@ -166,7 +161,7 @@ select sex,lift,case when grouping(attempt_number)=1 then 0 else attempt_number 
 from research_a group by grouping sets((sex,lift),(sex,lift,attempt_number));
 
 -- study: 07b_attempt_groups
--- Успешность внутри групп массы и возраста.
+-- Попытки по категориям
 select sex,bodyweight_band_id,age_group_id,lift,
        count(distinct performance_id) as performance_n,
        count(distinct performance_id) >= (select min_n from research_settings) as sufficient_n,
@@ -176,7 +171,7 @@ select sex,bodyweight_band_id,age_group_id,lift,
 from research_a group by sex,bodyweight_band_id,age_group_id,lift;
 
 -- study: 07c_attempt_years
--- Успешность по годам и номеру подхода.
+-- Попытки по годам
 select sex,meet_year,lift,attempt_number,count(distinct performance_id) as performance_n,
        count(distinct performance_id) >= (select min_n from research_settings) as sufficient_n,
        sum(success_count) as successful_n,sum(observed_count)-sum(success_count) as failed_n,
@@ -185,7 +180,7 @@ select sex,meet_year,lift,attempt_number,count(distinct performance_id) as perfo
 from research_a group by sex,meet_year,lift,attempt_number;
 
 -- study: 07d_attempt_coverage
--- Покрытие = выступления с известными попытками / все пригодные выступления.
+-- Полнота сведений о попытках
 with eligible as (
  select sex,count(*) as eligible_performance_n from research_p where eligible_attempts group by sex
 ), per_performance as (
@@ -206,7 +201,7 @@ from eligible e cross join (values('squat'),('bench'),('deadlift')) l(lift)
 left join observed o on o.sex=e.sex and o.lift=l.lift;
 
 -- study: 08_coverage
--- Показываем, сколько данных доступно для каждого вида сравнения.
+-- Полнота данных
 select sex,meet_year,bool_or(is_partial_snapshot_year) as partial_year,
        meet_year between (select first_year from research_settings)
                      and (select last_year from research_settings) as in_main_period,

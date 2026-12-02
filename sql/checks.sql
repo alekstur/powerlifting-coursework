@@ -19,127 +19,32 @@ where attempt_number not between 1 and 4 or lift not in ('squat','bench','deadli
 UNION ALL
 SELECT 'attempts_reconcile_to_source' AS check_name, to_jsonb(errors) AS details
 FROM (
-with source_counts as (
-    select
-    
-    
-        count(nullif(r."Squat1Kg",'')) as squat1_n,
-        coalesce(sum(abs(nullif(r."Squat1Kg",'')::numeric)),0) as squat1_weights,
-        count(*) filter (where nullif(r."Squat1Kg",'')::numeric>0) as squat1_successes
-        ,
-    
-        count(nullif(r."Squat2Kg",'')) as squat2_n,
-        coalesce(sum(abs(nullif(r."Squat2Kg",'')::numeric)),0) as squat2_weights,
-        count(*) filter (where nullif(r."Squat2Kg",'')::numeric>0) as squat2_successes
-        ,
-    
-        count(nullif(r."Squat3Kg",'')) as squat3_n,
-        coalesce(sum(abs(nullif(r."Squat3Kg",'')::numeric)),0) as squat3_weights,
-        count(*) filter (where nullif(r."Squat3Kg",'')::numeric>0) as squat3_successes
-        ,
-    
-        count(nullif(r."Squat4Kg",'')) as squat4_n,
-        coalesce(sum(abs(nullif(r."Squat4Kg",'')::numeric)),0) as squat4_weights,
-        count(*) filter (where nullif(r."Squat4Kg",'')::numeric>0) as squat4_successes
-        ,
-    
-    
-    
-        count(nullif(r."Bench1Kg",'')) as bench1_n,
-        coalesce(sum(abs(nullif(r."Bench1Kg",'')::numeric)),0) as bench1_weights,
-        count(*) filter (where nullif(r."Bench1Kg",'')::numeric>0) as bench1_successes
-        ,
-    
-        count(nullif(r."Bench2Kg",'')) as bench2_n,
-        coalesce(sum(abs(nullif(r."Bench2Kg",'')::numeric)),0) as bench2_weights,
-        count(*) filter (where nullif(r."Bench2Kg",'')::numeric>0) as bench2_successes
-        ,
-    
-        count(nullif(r."Bench3Kg",'')) as bench3_n,
-        coalesce(sum(abs(nullif(r."Bench3Kg",'')::numeric)),0) as bench3_weights,
-        count(*) filter (where nullif(r."Bench3Kg",'')::numeric>0) as bench3_successes
-        ,
-    
-        count(nullif(r."Bench4Kg",'')) as bench4_n,
-        coalesce(sum(abs(nullif(r."Bench4Kg",'')::numeric)),0) as bench4_weights,
-        count(*) filter (where nullif(r."Bench4Kg",'')::numeric>0) as bench4_successes
-        ,
-    
-    
-    
-        count(nullif(r."Deadlift1Kg",'')) as deadlift1_n,
-        coalesce(sum(abs(nullif(r."Deadlift1Kg",'')::numeric)),0) as deadlift1_weights,
-        count(*) filter (where nullif(r."Deadlift1Kg",'')::numeric>0) as deadlift1_successes
-        ,
-    
-        count(nullif(r."Deadlift2Kg",'')) as deadlift2_n,
-        coalesce(sum(abs(nullif(r."Deadlift2Kg",'')::numeric)),0) as deadlift2_weights,
-        count(*) filter (where nullif(r."Deadlift2Kg",'')::numeric>0) as deadlift2_successes
-        ,
-    
-        count(nullif(r."Deadlift3Kg",'')) as deadlift3_n,
-        coalesce(sum(abs(nullif(r."Deadlift3Kg",'')::numeric)),0) as deadlift3_weights,
-        count(*) filter (where nullif(r."Deadlift3Kg",'')::numeric>0) as deadlift3_successes
-        ,
-    
-        count(nullif(r."Deadlift4Kg",'')) as deadlift4_n,
-        coalesce(sum(abs(nullif(r."Deadlift4Kg",'')::numeric)),0) as deadlift4_weights,
-        count(*) filter (where nullif(r."Deadlift4Kg",'')::numeric>0) as deadlift4_successes
-        
-    
-    
+with expected as (
+    select v.lift, v.attempt_number, count(v.weight) as n,
+           coalesce(sum(abs(v.weight)),0) as weights,
+           count(*) filter(where v.weight>0) as successes
     from core.performances p
     join staging.raw_results r on r.snapshot_id=p.snapshot_id and r.source_row_number=p.entry_id
-), expected as (
-    select v.* from source_counts c cross join lateral (values
-    
-    
-        ('squat', 1, c.squat1_n, c.squat1_weights, c.squat1_successes)
-        ,
-    
-        ('squat', 2, c.squat2_n, c.squat2_weights, c.squat2_successes)
-        ,
-    
-        ('squat', 3, c.squat3_n, c.squat3_weights, c.squat3_successes)
-        ,
-    
-        ('squat', 4, c.squat4_n, c.squat4_weights, c.squat4_successes)
-        ,
-    
-    
-    
-        ('bench', 1, c.bench1_n, c.bench1_weights, c.bench1_successes)
-        ,
-    
-        ('bench', 2, c.bench2_n, c.bench2_weights, c.bench2_successes)
-        ,
-    
-        ('bench', 3, c.bench3_n, c.bench3_weights, c.bench3_successes)
-        ,
-    
-        ('bench', 4, c.bench4_n, c.bench4_weights, c.bench4_successes)
-        ,
-    
-    
-    
-        ('deadlift', 1, c.deadlift1_n, c.deadlift1_weights, c.deadlift1_successes)
-        ,
-    
-        ('deadlift', 2, c.deadlift2_n, c.deadlift2_weights, c.deadlift2_successes)
-        ,
-    
-        ('deadlift', 3, c.deadlift3_n, c.deadlift3_weights, c.deadlift3_successes)
-        ,
-    
-        ('deadlift', 4, c.deadlift4_n, c.deadlift4_weights, c.deadlift4_successes)
-        
-    
-    
-    ) v(lift,attempt_number,n,weights,successes)
+    cross join lateral (values
+        ('squat', 1, nullif(r."Squat1Kg",'')::numeric),
+        ('squat', 2, nullif(r."Squat2Kg",'')::numeric),
+        ('squat', 3, nullif(r."Squat3Kg",'')::numeric),
+        ('squat', 4, nullif(r."Squat4Kg",'')::numeric),
+        ('bench', 1, nullif(r."Bench1Kg",'')::numeric),
+        ('bench', 2, nullif(r."Bench2Kg",'')::numeric),
+        ('bench', 3, nullif(r."Bench3Kg",'')::numeric),
+        ('bench', 4, nullif(r."Bench4Kg",'')::numeric),
+        ('deadlift', 1, nullif(r."Deadlift1Kg",'')::numeric),
+        ('deadlift', 2, nullif(r."Deadlift2Kg",'')::numeric),
+        ('deadlift', 3, nullif(r."Deadlift3Kg",'')::numeric),
+        ('deadlift', 4, nullif(r."Deadlift4Kg",'')::numeric)
+    ) v(lift, attempt_number, weight)
+    group by v.lift, v.attempt_number
 ), actual as (
-    select lift,attempt_number,count(*) as n,coalesce(sum(attempted_weight_kg),0) as weights,
-        count(*) filter(where successful) as successes
-    from core.attempts group by lift,attempt_number
+    select lift, attempt_number, count(*) as n,
+           coalesce(sum(attempted_weight_kg),0) as weights,
+           count(*) filter(where successful) as successes
+    from core.attempts group by lift, attempt_number
 )
 select * from expected e full join actual a using(lift,attempt_number)
 where e.n is distinct from a.n or e.weights is distinct from a.weights or e.successes is distinct from a.successes
@@ -161,7 +66,6 @@ select * from expected e cross join actual a where e.n<>a.n
 UNION ALL
 SELECT 'canonical_content_matches' AS check_name, to_jsonb(errors) AS details
 FROM (
--- Проверка по полному исходному содержимому, а не по повторному сравнению хешей.
 select l.entry_id, l.performance_id
 from core.entry_links l
 join staging.raw_results a on a.snapshot_id=l.snapshot_id and a.source_row_number=l.entry_id

@@ -1,4 +1,3 @@
-"""Создаём администратора, импортируем готовый дашборд и разрешаем локальный просмотр."""
 import os
 from pathlib import Path
 from zipfile import ZipFile
@@ -11,9 +10,8 @@ with app.test_request_context():
     from superset import db
     from superset.commands.dashboard.importers.dispatcher import ImportDashboardsCommand
     from superset.models.dashboard import Dashboard
-    from superset.connectors.sqla.models import SqlaTable
 
-    # 1. Создаём пользователя, только если его ещё нет.
+    # Пользователь
     security = app.appbuilder.sm
     user = security.find_user(username='coursework')
     if user is None:
@@ -23,7 +21,7 @@ with app.test_request_context():
     login_user(user)
     g.user = user
 
-    # 2. Читаем экспорт: настройки графиков и фильтров. Пароль подставляется локально.
+    # Импорт дашборда
     contents = {}
     passwords = {}
     with ZipFile(Path(__file__).with_name('dashboard.zip')) as archive:
@@ -36,7 +34,7 @@ with app.test_request_context():
                 passwords[path] = os.environ['SUPERSET_READER_PASSWORD']
     ImportDashboardsCommand(contents, passwords=passwords, overwrite=True).run()
 
-    # 3. Разрешаем Public только просмотр учебного дашборда и его наборов данных.
+    # Доступ к данным
     public = security.find_role('Public')
     dashboard = db.session.query(Dashboard).filter_by(slug='powerlifting-coursework').one()
     dashboard.roles = [public]

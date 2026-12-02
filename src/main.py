@@ -1,4 +1,3 @@
-"""Данные курсовой: загрузка CSV, подготовка таблиц и расчёты."""
 import csv
 import os
 from datetime import datetime
@@ -23,13 +22,7 @@ FIELDS = [
 ]
 
 
-def connection_options():
-    # Адрес и пароль базы передаются через окружение Docker.
-    return {'connect_timeout': 15}
-
-
 def check_file(source, manifest):
-    """Проверяем контрольную сумму и названия столбцов CSV."""
     with source.open('rb') as file:
         file_hash = hashlib.file_digest(file, 'sha256').hexdigest()
     if file_hash != manifest['sha256']:
@@ -42,7 +35,6 @@ def check_file(source, manifest):
 
 
 def already_loaded(connection, file_hash, expected_count):
-    """Не допускаем второй загрузки того же файла."""
     query = 'SELECT snapshot_id FROM staging.snapshots WHERE sha256 = %s'
     snapshot = connection.execute(query, (file_hash,)).fetchone()
     if snapshot is None:
@@ -56,11 +48,9 @@ def already_loaded(connection, file_hash, expected_count):
 
 
 def copy_csv(connection, source, manifest):
-    """Загружаем CSV во временную таблицу блоками по 1 МиБ."""
     column_names = []
     column_types = []
     for field in FIELDS:
-        # Identifier правильно заключает имя столбца в SQL-кавычки.
         column_names.append(sql.Identifier(field))
         column_types.append(sql.SQL('{} text NOT NULL').format(sql.Identifier(field)))
     columns = sql.SQL(', ').join(column_names)
@@ -87,7 +77,6 @@ def copy_csv(connection, source, manifest):
 
 
 def save_snapshot(connection, source, manifest, columns):
-    """Записываем сведения о снимке и переносим строки в постоянную таблицу."""
     query = '''INSERT INTO staging.snapshots
         (sha256, file_name, size_bytes, record_count, manifest)
         VALUES (%s, %s, %s, %s, %s) RETURNING snapshot_id'''
@@ -99,13 +88,13 @@ def save_snapshot(connection, source, manifest, columns):
     connection.execute(query.format(columns, columns), (snapshot_id,))
 
 
+# Исходный CSV
 def load_source():
     manifest_path = ROOT / 'reports/snapshot/manifest.json'
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
     source = Path('/data/source') / manifest['file_name']
     file_hash = check_file(source, manifest)
-    # Транзакция: при ошибке загрузка отменяется, при успехе сохраняется целиком.
-    with psycopg.connect(**connection_options()) as connection:
+    with psycopg.connect(connect_timeout=15) as connection:
         connection.execute((ROOT / 'sql/staging.sql').read_text(encoding='utf-8'))
         connection.execute('SELECT pg_advisory_xact_lock(72431003)')
         if already_loaded(connection, file_hash, manifest['record_count']):
@@ -115,22 +104,20 @@ def load_source():
     print(f'Загружено {count} строк')
 
 
-
+# Подготовленные данные
 def load():
-    """Загружаем файлы, уже очищенные в prepare.ipynb."""
     directory = ROOT / 'reports/prepared'
     prepared = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
     passport = json.loads((ROOT / 'reports/snapshot/manifest.json').read_text(encoding='utf-8'))
     if prepared['source_sha256'] != passport['sha256'] or prepared['record_count'] != passport['record_count']:
         raise ValueError('Подготовленные данные относятся к другому снимку')
-    # Проверяем файлы до любых изменений таблиц.
     for name, info in prepared['files'].items():
         with (directory / (name + '.csv')).open('rb') as file:
             if hashlib.file_digest(file, 'sha256').hexdigest() != info['sha256']:
                 raise ValueError(f'Изменился подготовленный файл {name}')
     load_source()
     structure, marts = (ROOT / 'sql/schema.sql').read_text(encoding='utf-8').split('-- load: marts')
-    with psycopg.connect(**connection_options()) as connection:
+    with psycopg.connect(connect_timeout=15) as connection:
         snapshot_id = connection.execute('SELECT snapshot_id FROM staging.snapshots WHERE sha256=%s',
                                          (prepared['source_sha256'],)).fetchone()[0]
         connection.execute(structure)
@@ -164,7 +151,6 @@ def load():
 
 
 def read_queries():
-    """В SQL-файле каждый раздел начинается с комментария -- study: имя."""
     text = (ROOT / 'sql/research.sql').read_text(encoding='utf-8')
     queries = []
     for section in text.split('-- study: ')[1:]:
@@ -174,7 +160,6 @@ def read_queries():
 
 
 def export_result(connection, name, query, output):
-    """Сохраняем промежуточную таблицу для следующих запросов и выгружаем CSV."""
     table = sql.Identifier('q' + name)
     create_table = sql.SQL('CREATE TEMP TABLE {} AS ').format(table)
     connection.execute(create_table + sql.SQL(query))
@@ -184,7 +169,6 @@ def export_result(connection, name, query, output):
     for number, column in enumerate(cursor.description, start=1):
         columns.append(column.name)
         order.append(sql.Literal(number))
-    # Сортируем по всем столбцам, чтобы повторные CSV имели одинаковый порядок.
     select_rows = sql.SQL('SELECT * FROM {} ORDER BY {}')
     cursor = connection.execute(select_rows.format(table, sql.SQL(', ').join(order)))
     with (output / (name + '.csv')).open('w', encoding='utf-8-sig', newline='') as file:
@@ -194,13 +178,13 @@ def export_result(connection, name, query, output):
     print(name)
 
 
+# Исследования
 def research():
     output = ROOT / 'reports/research' / datetime.now().strftime('%Y%m%d-%H%M%S')
     output.mkdir(parents=True, exist_ok=False)
     manifest_path = ROOT / 'reports/snapshot/manifest.json'
     snapshot = json.loads(manifest_path.read_text(encoding='utf-8'))
-    with psycopg.connect(**connection_options()) as connection:
-        # Все запросы читают одно согласованное состояние базы.
+    with psycopg.connect(connect_timeout=15) as connection:
         connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
         query = '''SELECT DISTINCT s.sha256 FROM core.performances p
                    JOIN staging.snapshots s USING(snapshot_id)'''
@@ -215,9 +199,9 @@ def research():
     print(f'Результаты: {output}')
 
 
-
+# Подключение Superset
 def setup_superset_database():
-    with psycopg.connect(**connection_options(), autocommit=True) as conn:
+    with psycopg.connect(connect_timeout=15, autocommit=True) as conn:
         for role, key in [('superset_meta', 'SUPERSET_META_PASSWORD'), ('superset_reader', 'SUPERSET_READER_PASSWORD')]:
             password = os.environ.get(key)
             if not password:
@@ -234,8 +218,7 @@ def setup_superset_database():
         conn.execute('ALTER DEFAULT PRIVILEGES IN SCHEMA mart GRANT SELECT ON TABLES TO superset_reader')
         conn.execute("ALTER ROLE superset_reader SET default_transaction_read_only = on")
         conn.execute("ALTER ROLE superset_reader SET statement_timeout = '180s'")
-    print('Superset metadata database and read-only analytics role ready; passwords not logged.')
-
+    print('Подключение Superset настроено.')
 
 
 if __name__ == '__main__':
