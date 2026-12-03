@@ -1,139 +1,120 @@
+-- Исходный снимок и строки CSV.
+CREATE SCHEMA IF NOT EXISTS staging;
+
+CREATE TABLE IF NOT EXISTS staging.snapshots (
+    snapshot_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sha256 text NOT NULL UNIQUE CHECK (sha256 ~ '^[0-9a-f]{64}$'),
+    file_name text NOT NULL,
+    size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+    record_count bigint NOT NULL CHECK (record_count > 0),
+    loaded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    manifest jsonb NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS staging.raw_results (
+    snapshot_id bigint NOT NULL REFERENCES staging.snapshots(snapshot_id),
+    source_row_number bigint NOT NULL CHECK (source_row_number > 0),
+    "Name" text NOT NULL,
+    "Sex" text NOT NULL,
+    "Event" text NOT NULL,
+    "Equipment" text NOT NULL,
+    "Age" text NOT NULL,
+    "AgeClass" text NOT NULL,
+    "BirthYearClass" text NOT NULL,
+    "Division" text NOT NULL,
+    "BodyweightKg" text NOT NULL,
+    "WeightClassKg" text NOT NULL,
+    "Squat1Kg" text NOT NULL,
+    "Squat2Kg" text NOT NULL,
+    "Squat3Kg" text NOT NULL,
+    "Squat4Kg" text NOT NULL,
+    "Best3SquatKg" text NOT NULL,
+    "Bench1Kg" text NOT NULL,
+    "Bench2Kg" text NOT NULL,
+    "Bench3Kg" text NOT NULL,
+    "Bench4Kg" text NOT NULL,
+    "Best3BenchKg" text NOT NULL,
+    "Deadlift1Kg" text NOT NULL,
+    "Deadlift2Kg" text NOT NULL,
+    "Deadlift3Kg" text NOT NULL,
+    "Deadlift4Kg" text NOT NULL,
+    "Best3DeadliftKg" text NOT NULL,
+    "TotalKg" text NOT NULL,
+    "Place" text NOT NULL,
+    "Dots" text NOT NULL,
+    "Wilks" text NOT NULL,
+    "Glossbrenner" text NOT NULL,
+    "Goodlift" text NOT NULL,
+    "Tested" text NOT NULL,
+    "Country" text NOT NULL,
+    "State" text NOT NULL,
+    "Federation" text NOT NULL,
+    "ParentFederation" text NOT NULL,
+    "Date" text NOT NULL,
+    "MeetCountry" text NOT NULL,
+    "MeetState" text NOT NULL,
+    "MeetTown" text NOT NULL,
+    "MeetName" text NOT NULL,
+    "Sanctioned" text NOT NULL,
+    PRIMARY KEY (snapshot_id, source_row_number)
+);
+
+COMMENT ON TABLE staging.snapshots IS 'Одна строка на полностью загруженный снимок; ключ SHA-256 уникален';
+COMMENT ON TABLE staging.raw_results IS 'Одна строка исходного CSV без очистки и дедупликации';
+COMMENT ON COLUMN staging.raw_results.source_row_number IS 'Номер записи CSV, начиная с 1, без заголовка';
+
+-- load: core
+
 DROP SCHEMA IF EXISTS mart CASCADE;
 DROP SCHEMA IF EXISTS core CASCADE;
 CREATE SCHEMA core;
 CREATE SCHEMA mart;
--- Записи и попытки
 CREATE TABLE core.entries (
     snapshot_id bigint,
-    entry_id bigint,
-    age numeric,
-    bodyweight_kg numeric,
-    squat1_kg numeric,
-    squat2_kg numeric,
-    squat3_kg numeric,
-    squat4_kg numeric,
-    bench1_kg numeric,
-    bench2_kg numeric,
-    bench3_kg numeric,
-    bench4_kg numeric,
-    deadlift1_kg numeric,
-    deadlift2_kg numeric,
-    deadlift3_kg numeric,
-    deadlift4_kg numeric,
-    best3_squat_kg numeric,
-    best3_bench_kg numeric,
-    best3_deadlift_kg numeric,
-    total_kg numeric,
-    dots numeric,
-    wilks numeric,
-    glossbrenner numeric,
-    goodlift numeric,
-    lifter_name text,
-    sex text,
-    event text,
-    equipment text,
-    reported_age_class text,
-    reported_birth_year_class text,
-    division text,
-    reported_weight_class text,
-    place text,
-    tested text,
-    lifter_country text,
-    lifter_state text,
-    federation text,
-    parent_federation text,
-    meet_country text,
-    meet_state text,
-    meet_town text,
-    meet_name text,
-    sanctioned text,
-    meet_date date,
-    snapshot_date date,
-    place_status text,
-    reported_weight_bound_kg numeric,
-    weight_class_format_ok boolean,
-    canonical_key bytea,
-    invalid_numeric_fields text[],
-    invalid_date boolean,
-    age_is_valid boolean,
-    reported_weight_class_valid boolean,
-    reported_weight_bound_kind text,
-    is_primary_scope boolean,
-    best3_sum_kg numeric,
-    meet_year integer,
-    is_partial_snapshot_year boolean,
-    age_is_approximate boolean,
-    age_group_id integer,
-    age_group_label text,
-    age_crosses_group_boundary boolean,
-    bodyweight_band_id integer,
-    bodyweight_band_label text,
-    total_difference_kg numeric,
-    eligible_participation boolean,
-    eligible_result boolean,
-    eligible_attempts boolean,
-    eligible_lift_contribution boolean,
+    entry_id bigint PRIMARY KEY,
     performance_id bigint,
-    source_entry_count bigint
+    source_entry_count integer CHECK (source_entry_count > 0),
+    sex text, event text, equipment text,
+    age numeric, bodyweight_kg numeric, total_kg numeric,
+    best3_squat_kg numeric, best3_bench_kg numeric, best3_deadlift_kg numeric,
+    best3_sum_kg numeric, total_difference_kg numeric,
+    meet_date date, meet_year integer, federation text, meet_country text, tested text,
+    place_status text, is_partial_snapshot_year boolean,
+    age_is_valid boolean, age_is_approximate boolean, age_crosses_group_boundary boolean,
+    age_group_id integer, age_group_label text,
+    bodyweight_band_id integer, bodyweight_band_label text,
+    eligible_participation boolean, eligible_result boolean,
+    eligible_attempts boolean, eligible_lift_contribution boolean,
+    CHECK (performance_id <= entry_id)
 );
-CREATE TABLE core.attempts (snapshot_id bigint, performance_id bigint, lift text,
-    attempt_number integer, signed_weight_kg numeric, attempted_weight_kg numeric,
-    successful boolean, is_standard_attempt boolean, outcome_known boolean);
-CREATE TABLE mart.age_groups (age_group_id integer PRIMARY KEY, age_group_label text,
-    lower_inclusive_age integer, upper_inclusive_age integer, sort_order integer);
-CREATE TABLE mart.bodyweight_bands (bodyweight_band_id integer PRIMARY KEY, bodyweight_band_label text,
-    lower_exclusive_kg numeric, upper_inclusive_kg numeric, sort_order integer);
+CREATE TABLE core.attempts (
+    snapshot_id bigint, performance_id bigint, lift text,
+    attempt_number integer CHECK (attempt_number BETWEEN 1 AND 4),
+    signed_weight_kg numeric, attempted_weight_kg numeric,
+    successful boolean, is_standard_attempt boolean, outcome_known boolean,
+    CHECK (attempted_weight_kg = abs(signed_weight_kg))
+);
 
 -- load: marts
-CREATE UNIQUE INDEX entries_entry_id ON core.entries(entry_id);
-CREATE INDEX entries_performance_id ON core.entries(performance_id);
-CREATE UNIQUE INDEX attempts_key ON core.attempts(performance_id,lift,attempt_number);
-ANALYZE core.entries;
-ANALYZE core.attempts;
-
--- Связи исходных записей
+CREATE INDEX ON core.entries(performance_id);
+CREATE UNIQUE INDEX ON core.attempts(performance_id, lift, attempt_number);
 CREATE VIEW core.entry_links AS
-SELECT snapshot_id,entry_id,performance_id,source_entry_count FROM core.entries;
-
+SELECT snapshot_id, entry_id, performance_id, source_entry_count FROM core.entries;
 CREATE VIEW core.performances AS
-SELECT * FROM core.entries WHERE entry_id=performance_id;
--- Выступления
+SELECT * FROM core.entries WHERE entry_id = performance_id;
 CREATE VIEW mart.participation AS
-select performance_id, snapshot_id, source_entry_count, sex, meet_date, meet_year,
-    is_partial_snapshot_year, federation, parent_federation, meet_country,
-    reported_weight_class, reported_weight_class_valid, reported_weight_bound_kg,
-    reported_weight_bound_kind, bodyweight_kg, bodyweight_band_id, bodyweight_band_label,
-    age, age_is_valid, age_is_approximate, age_crosses_group_boundary, age_group_id, age_group_label,
-    reported_age_class, reported_birth_year_class, place_status, tested, sanctioned,
-    total_kg, best3_squat_kg, best3_bench_kg, best3_deadlift_kg, best3_sum_kg, total_difference_kg,
-    eligible_result, eligible_attempts, eligible_lift_contribution
-from core.performances
-where eligible_participation;
-
--- Положительные суммы
+SELECT * FROM core.performances WHERE eligible_participation;
 CREATE VIEW mart.results AS
-select *, bodyweight_band_id is not null as eligible_weight_comparison,
-    bodyweight_band_id is not null and age_group_id is not null as eligible_age_weight_comparison
-from mart.participation
-where eligible_result;
-
--- Доли упражнений
+SELECT * FROM mart.participation WHERE eligible_result;
 CREATE VIEW mart.lift_contributions AS
-select performance_id, best3_squat_kg, best3_bench_kg, best3_deadlift_kg, best3_sum_kg, total_kg,
-    best3_squat_kg / best3_sum_kg as squat_share,
-    best3_bench_kg / best3_sum_kg as bench_share,
-    best3_deadlift_kg / best3_sum_kg as deadlift_share
-from mart.results
-where eligible_lift_contribution;
-
--- Известные попытки
+SELECT performance_id, best3_squat_kg / best3_sum_kg AS squat_share,
+       best3_bench_kg / best3_sum_kg AS bench_share, best3_deadlift_kg / best3_sum_kg AS deadlift_share
+FROM mart.results WHERE eligible_lift_contribution;
 CREATE VIEW mart.attempt_results AS
-select a.performance_id, a.lift, a.attempt_number, a.attempted_weight_kg, a.successful,
-    case when a.successful then 1 else 0 end as success_count,
-    1 as observed_count
-from core.attempts a
-join mart.participation p using (performance_id)
-where p.eligible_attempts and a.is_standard_attempt and a.outcome_known;
+SELECT a.performance_id, a.lift, a.attempt_number, a.attempted_weight_kg, a.successful,
+       CASE WHEN a.successful THEN 1 ELSE 0 END AS success_count, 1 AS observed_count
+FROM core.attempts a JOIN mart.participation p USING(performance_id)
+WHERE p.eligible_attempts AND a.is_standard_attempt AND a.outcome_known;
 
 -- Данные дашборда
 CREATE TABLE mart.dashboard_performances AS
